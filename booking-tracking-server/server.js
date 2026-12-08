@@ -2,6 +2,9 @@ require("dotenv").config();
 const app = require("./app");
 const connectDB = require("./config/db");
 
+// Register the event listener once at server start
+require("./listeners/notificationListener");
+
 const PORT = process.env.PORT || 5000;
 
 if (!process.env.MONGO_URI || !process.env.JWT_SECRET) {

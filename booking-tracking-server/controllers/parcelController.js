@@ -1,6 +1,8 @@
 const mongoose = require("mongoose");
 const Parcel = require("../models/Parcel");
 const Hub = require("../models/Hub");
+const Customer = require("../models/Customer");
+const parcelEvents = require("../events/parcelEvents");
 const asyncHandler = require("../utils/asyncHandler");
 const AppError = require("../utils/AppError");
 const calcCharge = require("../utils/calcCharge");
@@ -46,7 +48,23 @@ exports.bookParcel = asyncHandler(async (req, res) => {
     }
   }
 
+  // Look up the email for the notification; a failure here must not fail the booking
+  let customerEmail;
+  try {
+    const customer = await Customer.findById(req.user.id).select("email");
+    customerEmail = customer && customer.email;
+  } catch {
+    /* notification will just have no email */
+  }
+
   res.status(201).json({ success: true, parcel });
+
+  // Fire the event after responding: the SMS work runs in the background and is not awaited
+  parcelEvents.emit("parcel-booked", {
+    trackingId: parcel.trackingId,
+    destinationCity: parcel.destinationCity,
+    customerEmail,
+  });
 });
 
 // GET /api/v1/parcels/my  (customer)
