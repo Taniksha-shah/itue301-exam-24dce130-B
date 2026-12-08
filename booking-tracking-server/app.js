@@ -11,7 +11,17 @@ const app = express();
 
 // Order matters: logger -> body parser -> routers -> 404 -> error handler
 app.use(requestLogger);
-app.use(cors({ origin: process.env.CLIENT_ORIGIN || "http://localhost:5173" }));
+app.use(
+  cors({
+    origin: [
+      process.env.CLIENT_ORIGIN || "http://localhost:5173",
+      "http://localhost:5173",
+      "http://localhost:5174",
+      "http://127.0.0.1:5173",
+      "http://localhost:4173", // used by npm run preview
+    ],
+  })
+);
 app.use(express.json());
 
 app.use("/api/v1/auth", authRoutes);

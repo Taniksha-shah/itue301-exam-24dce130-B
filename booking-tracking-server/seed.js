@@ -9,6 +9,7 @@ const HUBS = [
   { name: "Vadodara Central", city: "Vadodara", pincode: "390001" },
   { name: "Ahmedabad Hub", city: "Ahmedabad", pincode: "380001" },
   { name: "Surat Hub", city: "Surat", pincode: "395001" },
+  { name: "Rajkot Hub", city: "Rajkot", pincode: "360001", isOperational: false }, // closed hub for testing
 ];
 
 (async () => {

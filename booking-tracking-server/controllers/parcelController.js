@@ -6,7 +6,7 @@ const AppError = require("../utils/AppError");
 const calcCharge = require("../utils/calcCharge");
 const generateTrackingId = require("../utils/generateTrackingId");
 
-const STATUS_FLOW = ["booked", "in-transit", "out-for-delivery", "delivered"];
+const FLOW = ["booked", "in-transit", "out-for-delivery", "delivered"];
 
 const loadParcel = async (id) => {
   if (!mongoose.isValidObjectId(id)) throw new AppError(400, "Invalid parcel id");
@@ -17,32 +17,47 @@ const loadParcel = async (id) => {
 
 // POST /api/v1/parcels  (customer) - body already checked by validateParcel
 exports.bookParcel = asyncHandler(async (req, res) => {
-  const { originHubId, destinationCity, weightKg, serviceType } = req.body;
+  const { originHubId, destinationCity, weightKg, serviceType } = req.body; // any client "charge" is ignored
 
   const hub = await Hub.findById(originHubId);
-  if (!hub) throw new AppError(404, "Origin hub not found");
-  if (!hub.isOperational) throw new AppError(409, "Origin hub is not operational right now");
+  if (!hub || !hub.isOperational) {
+    throw new AppError(400, "Origin hub does not exist or is not operational");
+  }
 
-  const parcel = await Parcel.create({
-    trackingId: generateTrackingId(),
-    customerId: req.user.id,
-    originHubId,
-    destinationCity,
-    weightKg,
-    serviceType,
-    charge: calcCharge(weightKg, serviceType),
-  });
+  const charge = calcCharge(weightKg, serviceType); // always computed on the server
+
+  // trackingId is random; retry in the rare case it collides with an existing one
+  let parcel;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      parcel = await Parcel.create({
+        trackingId: generateTrackingId(),
+        customerId: req.user.id,
+        originHubId,
+        destinationCity,
+        weightKg,
+        serviceType,
+        charge,
+      });
+      break;
+    } catch (err) {
+      const trackingIdClash = err.code === 11000 && err.keyPattern && err.keyPattern.trackingId;
+      if (!trackingIdClash || attempt === 2) throw err;
+    }
+  }
 
   res.status(201).json({ success: true, parcel });
 });
 
 // GET /api/v1/parcels/my  (customer)
 exports.myParcels = asyncHandler(async (req, res) => {
-  const parcels = await Parcel.find({ customerId: req.user.id }).sort({ createdAt: -1 });
+  const parcels = await Parcel.find({ customerId: req.user.id })
+    .sort({ createdAt: -1 })
+    .populate("originHubId", "name city");
   res.status(200).json({ success: true, parcels });
 });
 
-// PATCH /api/v1/parcels/:id/cancel  (owner only)
+// PATCH /api/v1/parcels/:id/cancel  (owner only, only while "booked")
 exports.cancelParcel = asyncHandler(async (req, res) => {
   const parcel = await loadParcel(req.params.id);
 
@@ -50,7 +65,7 @@ exports.cancelParcel = asyncHandler(async (req, res) => {
     throw new AppError(403, "You can only cancel your own parcels");
   }
   if (parcel.status !== "booked") {
-    throw new AppError(409, `A ${parcel.status} parcel cannot be cancelled`);
+    throw new AppError(400, `Only booked parcels can be cancelled (this one is ${parcel.status})`);
   }
 
   parcel.status = "cancelled";
@@ -59,16 +74,25 @@ exports.cancelParcel = asyncHandler(async (req, res) => {
   res.status(200).json({ success: true, parcel });
 });
 
-// PATCH /api/v1/parcels/:id/status  (agent) - moves the parcel to the next status
+// PATCH /api/v1/parcels/:id/status  (agent)
+// Moves forward one step at a time. Body { "status": "in-transit" } is optional:
+// if sent it must be exactly the next status; if omitted, the parcel moves to the next one.
 exports.advanceStatus = asyncHandler(async (req, res) => {
   const parcel = await loadParcel(req.params.id);
 
-  const index = STATUS_FLOW.indexOf(parcel.status);
-  if (index === -1 || index === STATUS_FLOW.length - 1) {
-    throw new AppError(409, `A ${parcel.status} parcel cannot move to another status`);
+  const current = FLOW.indexOf(parcel.status);
+  if (current === -1) {
+    throw new AppError(400, `A ${parcel.status} parcel cannot change status`);
   }
 
-  parcel.status = STATUS_FLOW[index + 1];
+  const requested = req.body && req.body.status !== undefined ? req.body.status : FLOW[current + 1];
+  const next = FLOW.indexOf(requested);
+
+  if (next !== current + 1) {
+    throw new AppError(400, `Invalid move from ${parcel.status} to ${requested}. Allowed order: ${FLOW.join(" -> ")}`);
+  }
+
+  parcel.status = requested;
   await parcel.save();
 
   res.status(200).json({ success: true, parcel });
