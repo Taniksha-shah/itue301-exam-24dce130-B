@@ -36,7 +36,7 @@ export default function App() {
             path="/agent"
             element={
               <ProtectedRoute requiredRole="agent">
-                <Suspense fallback={<p>Loading agent panel…</p>}>
+                <Suspense fallback={<p>Loading agent tools…</p>}>
                   <AgentPanel />
                 </Suspense>
               </ProtectedRoute>

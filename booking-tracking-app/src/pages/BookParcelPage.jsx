@@ -1,26 +1,70 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useAuth } from "../context/AuthContext.jsx";
+import { apiFetch } from "../utils/api.js";
 import { calcCharge } from "../utils/calcCharge.js";
 
-// Placeholder hubs: replaced by GET /api/v1/hubs in a later task.
-const HUBS = [
-  { _id: "h1", name: "Vadodara Central" },
-  { _id: "h2", name: "Ahmedabad Hub" },
-  { _id: "h3", name: "Surat Hub" },
-];
-
 export default function BookParcelPage() {
+  const { token, logout } = useAuth();
+  const navigate = useNavigate();
+
+  const [hubs, setHubs] = useState([]);
   const [originHubId, setOriginHubId] = useState("");
   const [destinationCity, setDestinationCity] = useState("");
   const [weightKg, setWeightKg] = useState("");
   const [serviceType, setServiceType] = useState("standard");
 
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [bookedTrackingId, setBookedTrackingId] = useState("");
+
   // Derived during render, not stored in state
   const estimate = calcCharge(weightKg, serviceType);
 
-  const handleSubmit = (e) => {
+  // Load hubs for the dropdown (adjust the path if your backend differs)
+  useEffect(() => {
+    let ignore = false;
+    apiFetch("/hubs", { token })
+      .then((data) => {
+        const list = Array.isArray(data) ? data : data.hubs || data.data || [];
+        if (!ignore) setHubs(list.filter((h) => h.isOperational !== false));
+      })
+      .catch((err) => {
+        if (err.status === 401) {
+          logout();
+          navigate("/");
+        } else if (!ignore) {
+          setError("Unable to load hubs. Please try again.");
+        }
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [token]);
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    // Later task: POST /api/v1/parcels with these values
-    console.log({ originHubId, destinationCity, weightKg: Number(weightKg), serviceType, estimate });
+    setSubmitting(true);
+    setError("");
+    setBookedTrackingId("");
+    try {
+      const data = await apiFetch("/parcels", {
+        method: "POST",
+        token,
+        body: { originHubId, destinationCity, weightKg: Number(weightKg), serviceType },
+      });
+      const parcel = data.parcel || data.data || data;
+      setBookedTrackingId(parcel.trackingId);
+    } catch (err) {
+      if (err.status === 401) {
+        logout();
+        navigate("/");
+        return;
+      }
+      setError(err.message || "Unable to book the parcel. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -31,9 +75,9 @@ export default function BookParcelPage() {
           Origin hub
           <select value={originHubId} onChange={(e) => setOriginHubId(e.target.value)} required>
             <option value="">Select a hub</option>
-            {HUBS.map((h) => (
+            {hubs.map((h) => (
               <option key={h._id} value={h._id}>
-                {h.name}
+                {h.name} ({h.city})
               </option>
             ))}
           </select>
@@ -71,8 +115,13 @@ export default function BookParcelPage() {
 
         <p className="estimate">Estimated charge: ₹{estimate}</p>
 
-        <button type="submit" className="btn">
-          Book parcel
+        {error && <p className="error">{error}</p>}
+        {bookedTrackingId && (
+          <p className="success">Parcel booked. Your tracking ID is {bookedTrackingId}.</p>
+        )}
+
+        <button type="submit" className="btn" disabled={submitting}>
+          {submitting ? "Booking…" : "Book parcel"}
         </button>
       </form>
     </section>

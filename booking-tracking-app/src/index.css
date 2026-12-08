@@ -59,3 +59,9 @@ input:focus-visible, select:focus-visible, .btn:focus-visible {
 .parcel-details { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 1rem; margin: 0; }
 .parcel-details dt { color: var(--muted); }
 .parcel-details dd { margin: 0; }
+
+.error { color: var(--danger); margin: 0.25rem 0; }
+.success { color: #166534; margin: 0.25rem 0; }
+.page-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
+.filter { display: flex; align-items: center; gap: 0.5rem; font-size: 0.9rem; }
+.btn:disabled { opacity: 0.6; cursor: not-allowed; }

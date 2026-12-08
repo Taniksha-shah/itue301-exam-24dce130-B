@@ -1,25 +1,35 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.jsx";
+import { apiFetch } from "../utils/api.js";
 
 export default function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState("customer");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-
-    // TEMPORARY: simulates a successful login so routing and context can be tested.
-    // Later task: replace with a real call to POST /api/v1/auth/login.
-    login({
-      customer: { name: email.split("@")[0] || "User", email },
-      token: "demo-token",
-      role,
-    });
-    navigate("/my-parcels");
+    setLoading(true);
+    setError("");
+    try {
+      // Adjust the path / response shape if your Task 3 backend differs
+      const data = await apiFetch("/auth/login", {
+        method: "POST",
+        body: { email, password },
+      });
+      const customer = data.customer || data.user;
+      const role = customer?.role || data.role;
+      login({ customer, token: data.token, role });
+      navigate(role === "agent" ? "/agent" : "/my-parcels");
+    } catch (err) {
+      setError(err.message || "Login failed. Please try again.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -39,16 +49,9 @@ export default function LoginPage() {
             required
           />
         </label>
-        <label>
-          Role (demo only)
-          <select value={role} onChange={(e) => setRole(e.target.value)}>
-            <option value="customer">Customer</option>
-            <option value="agent">Delivery agent</option>
-            <option value="admin">Admin</option>
-          </select>
-        </label>
-        <button type="submit" className="btn">
-          Log in
+        {error && <p className="error">{error}</p>}
+        <button type="submit" className="btn" disabled={loading}>
+          {loading ? "Logging in…" : "Log in"}
         </button>
       </form>
     </section>
